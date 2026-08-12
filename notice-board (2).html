@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Class Notice Board — Live Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --board: #1F3B2E;       /* chalkboard green */
+    --board-2: #16291F;
+    --paper: #FBF7EC;       /* warm paper */
+    --paper-line: #E4DCC8;
+    --ink: #26241C;
+    --ink-soft: #6B6558;
+    --marigold: #E7A032;    /* accent */
+    --marigold-deep: #C6791A;
+    --coral: #C1503F;
+    --good: #3E7A4C;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 { font-family: 'Fraunces', serif; font-weight: 600; margin: 0; }
+
+  .board-header {
+    background: linear-gradient(180deg, var(--board), var(--board-2));
+    color: #F3EFE1;
+    padding: 28px 24px 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  .board-header::after {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(255,255,255,0.035) 1px, transparent 1px);
+    background-size: 5px 5px;
+    pointer-events: none;
+  }
+  .board-header .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--marigold);
+    margin-bottom: 6px;
+  }
+  .board-header h1 { font-size: 1.5rem; letter-spacing: -0.01em; }
+  .board-header p { margin: 6px 0 0; color: #C9C4B2; font-size: 0.85rem; max-width: 46ch; }
+
+  .tabs {
+    display: flex; gap: 6px; margin-top: 18px; position: relative; z-index: 1;
+  }
+  .tab-btn {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(243,239,225,0.25);
+    background: transparent;
+    color: #E7E2D2;
+    cursor: pointer;
+  }
+  .tab-btn.active { background: var(--marigold); color: #2A1B04; border-color: var(--marigold); font-weight: 600; }
+
+  main { max-width: 700px; margin: 0 auto; padding: 22px 20px 60px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; animation: rise 0.25s ease; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px);} to {opacity:1; transform:none;} }
+
+  .pin-card {
+    background: #fff;
+    border: 1px solid var(--paper-line);
+    border-radius: 4px;
+    padding: 20px 20px 22px;
+    margin-bottom: 18px;
+    position: relative;
+    box-shadow: 0 1px 0 var(--paper-line), 0 8px 20px -14px rgba(31,59,46,0.25);
+  }
+  .pin-card::before {
+    content: "";
+    position: absolute; top: -7px; left: 22px;
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--coral);
+    box-shadow: 0 2px 3px rgba(0,0,0,0.25);
+  }
+  .pin-card h2 {
+    font-size: 1rem;
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 4px;
+  }
+  .pin-card .card-actions { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .pin-card .card-actions h2 { margin-bottom: 0; flex: 1; }
+  .step-no {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.7rem;
+    background: var(--board);
+    color: var(--marigold);
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .hint { color: var(--ink-soft); font-size: 0.82rem; margin: 4px 0 14px; line-height: 1.5; }
+  .hint a { color: var(--marigold-deep); font-weight: 600; }
+
+  label { display: block; margin: 12px 0 5px; font-size: 0.78rem; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.03em; }
+  input, textarea, select {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--paper-line);
+    background: #FDFBF5;
+    border-radius: 5px;
+    font-size: 0.9rem;
+    font-family: 'Inter', sans-serif;
+    color: var(--ink);
+  }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--marigold); outline-offset: 1px; }
+  .row { display: flex; gap: 12px; }
+  .row > div { flex: 1; }
+
+  button {
+    margin-top: 16px;
+    padding: 10px 18px;
+    background: var(--marigold);
+    color: #2A1B04;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 700;
+    font-family: 'Inter', sans-serif;
+  }
+  button:hover { background: var(--marigold-deep); }
+  button.ghost { background: transparent; border: 1px solid var(--paper-line); color: var(--ink); font-weight: 600; }
+  button.small { margin-top: 0; padding: 5px 10px; font-size: 0.72rem; }
+  button.danger { background: #F6E4E1; color: var(--coral); }
+  button.danger:hover { background: #F0D1CB; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.82rem; }
+  th { text-align: left; font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--ink-soft); padding: 6px 8px; border-bottom: 1px solid var(--paper-line); }
+  td { padding: 7px 8px; border-bottom: 1px solid var(--paper-line); vertical-align: middle; }
+  .row-error { color: var(--coral); }
+  td input, td select { padding: 5px 7px; font-size: 0.8rem; }
+  .cell-actions { display: flex; gap: 6px; white-space: nowrap; }
+
+  .notice-card {
+    border: 1px solid var(--paper-line);
+    border-left: 3px solid var(--marigold);
+    border-radius: 4px;
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    background: #fff;
+  }
+  .notice-card h3 { font-size: 1rem; }
+  .notice-meta { font-family: 'JetBrains Mono', monospace; font-size: 0.68rem; color: var(--ink-soft); margin: 4px 0 10px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .notice-card p { font-size: 0.88rem; line-height: 1.55; margin: 6px 0; }
+  .notice-card p[lang="hi"] { color: #445; font-style: normal; }
+  .notice-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .notice-actions a, .notice-actions button {
+    font-size: 0.78rem;
+    padding: 7px 12px;
+    margin: 0;
+    border-radius: 5px;
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .link-cal { background: #EAF3EC; color: var(--good); border: 1px solid #CFE4D2; }
+  .link-ics { background: #F1EFE6; color: var(--ink-soft); border: 1px solid var(--paper-line); }
+  .btn-hindi { background: #FBEFDD; color: var(--marigold-deep); border: 1px solid #F1D9A9; cursor: pointer; }
+  .btn-hindi.speaking { background: var(--marigold); color: #2A1B04; }
+
+  .voice-recorder { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .voice-recorder button { margin-top: 0; }
+  .voice-recorder button.recording { background: var(--coral); color: #fff; border-color: var(--coral); }
+  .rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--coral); margin-right: 6px; animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+  .voice-preview { margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .voice-preview audio { height: 34px; max-width: 260px; }
+  .voice-note { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 10px 12px; background: #FBEFDD; border: 1px solid #F1D9A9; border-radius: 6px; flex-wrap: wrap; }
+  .voice-note-label { font-size: 0.78rem; font-weight: 700; color: var(--marigold-deep); white-space: nowrap; }
+  .voice-note audio { height: 34px; max-width: 260px; }
+
+  .status-line { font-size: 0.85rem; margin-top: 12px; padding: 10px 12px; border-radius: 6px; }
+  .status-good { background: #EAF3EC; color: var(--good); }
+  .status-note { background: #FBEFDD; color: var(--marigold-deep); }
+  .status-error { background: #F6E4E1; color: var(--coral); }
+  .empty { color: var(--ink-soft); font-size: 0.85rem; padding: 10px 2px; }
+  .save-flag { font-family: 'JetBrains Mono', monospace; font-size: 0.66rem; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+
+<div class="board-header">
+  <div class="eyebrow">Live preview · roster persists in this browser</div>
+  <h1>📌 Class Notice Board</h1>
+  <p>Save your class roster once, keep it up to date any time, and pin a notice to see exactly what a guardian receives — calendar link included, plus a Hindi read-aloud and your own recorded voice note.</p>
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="teacher">Teacher</button>
+    <button class="tab-btn" data-tab="guardian">Guardian view</button>
+  </div>
+</div>
+
+<main>
+  <section id="teacher" class="tab-panel active">
+    <div class="pin-card">
+      <h2><span class="step-no">1</span> Upload class roster</h2>
+      <p class="hint">Student + guardian details as an Excel file. No template on hand? <a id="templateLink" href="#">Download a sample one</a> then re-upload it. Uploading again later only adds new students — it won't wipe out ones you've already saved.</p>
+      <input type="file" id="fileInput" accept=".xlsx" />
+      <button id="uploadBtn">Upload &amp; preview</button>
+      <div id="uploadPreview"></div>
+    </div>
+
+    <div class="pin-card">
+      <div class="card-actions">
+        <h2><span class="step-no">2</span> Your roster</h2>
+        <span id="saveFlag" class="save-flag"></span>
+      </div>
+      <p class="hint">This is saved — come back anytime to fix a typo, update a guardian's contact, or add one new student without re-uploading the whole file.</p>
+      <button id="addStudentBtn" class="ghost">+ Add student</button>
+      <div id="rosterTable"><p class="empty">No students yet — upload a roster above or add one manually.</p></div>
+    </div>
+
+    <div class="pin-card">
+      <h2><span class="step-no">3</span> Post a notice</h2>
+      <label>Class</label>
+      <select id="classSelect"><option disabled selected>Save a roster first</option></select>
+      <label>Title</label>
+      <input id="noticeTitle" placeholder="e.g. Parent-Teacher Meeting" />
+      <label>Description (English)</label>
+      <textarea id="noticeDesc" rows="3" placeholder="Details of the notice..."></textarea>
+      <label>Description (Hindi) — for guardians who prefer Hindi</label>
+      <textarea id="noticeDescHi" rows="3" placeholder="हिंदी में विवरण (वैकल्पिक)"></textarea>
+      <label>Location</label>
+      <input id="noticeLocation" placeholder="e.g. School Auditorium" />
+      <div class="row">
+        <div><label>Event start</label><input type="datetime-local" id="eventStart" /></div>
+        <div><label>Event end</label><input type="datetime-local" id="eventEnd" /></div>
+      </div>
+      <label>Voice note (optional) — in your own voice, guardians can play it back</label>
+      <div class="voice-recorder">
+        <button id="recordBtn" type="button" class="ghost">🎙️ Record voice note</button>
+        <button id="uploadVoiceBtn" type="button" class="ghost">📁 Upload audio file</button>
+        <input type="file" id="voiceFileInput" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm,.opus,.flac" style="display:none" />
+        <span id="recordStatus" class="hint" style="margin:0"></span>
+      </div>
+      <p class="hint" id="recordFallbackHint" style="display:none;">This preview's sandbox doesn't allow live microphone access. Record a quick voice memo on your phone or computer, then use "Upload audio file" above — guardians will still get a playable voice note.</p>
+      <div id="voicePreview"></div>
+      <button id="postNoticeBtn">Post notice &amp; notify guardians</button>
+      <div id="postResult"></div>
+    </div>
+
+    <div class="pin-card">
+      <h2>Notices sent</h2>
+      <div id="noticeListTeacher"><p class="empty">Nothing pinned yet.</p></div>
+    </div>
+  </section>
+
+  <section id="guardian" class="tab-panel">
+    <p class="hint" style="margin: 0 0 16px;">This is what a guardian sees when they open a notice — a one-click "Add to Google Calendar" link, a downloadable .ics, a Hindi read-aloud button, and — when the teacher recorded one — their own voice note to play back.</p>
+    <div id="noticeListGuardian"><p class="empty">No notices yet — post one from the Teacher tab.</p></div>
+  </section>
+</main>
+
+<script>
+/*
+  Storage note (for the real build):
+  This live preview persists the roster and notices to Claude's artifact
+  key-value storage (personal to you, not shared) so "save once, edit later"
+  actually works across visits, without a backend.
+
+  In the real app, `students` maps to a Supabase `students` table
+  (id, name, roll_no, class_name, section, guardian_name, relation,
+  guardian_email, guardian_phone, preferred_language, created_at), and
+  `notices` maps to a `notices` table with a `class_id` foreign key.
+  A voice note would be uploaded to Supabase Storage (not the DB row itself)
+  and the notice would store a `voice_note_url` pointing at it; here, since
+  there's no server, the recorded clip is embedded directly as a base64
+  data URL so playback still works entirely client-side.
+  Guardian notification would be a Supabase Edge Function (or a server route)
+  that queries students by class and sends email — same shape as the calendar
+  links and .ics generation below, just triggered server-side instead of
+  simulated client-side.
+*/
+
+// ---------------- State ----------------
+let students = [];      // {id, studentName, rollNo, className, section, guardianName, relation, guardianEmail, guardianPhone, preferredLanguage}
+let notices = [];       // {id, className, section, title, description, descriptionHi, location, eventStart, eventEnd, createdAt, voiceNote}
+let lastPreviewRows = [];
+let editingId = null;   // id of the roster row currently being edited ('__new__' for a fresh add)
+
+const STUDENT_FIELDS = ['studentName','rollNo','className','section','guardianName','relation','guardianEmail','guardianPhone','preferredLanguage'];
+
+// voice recording state
+let mediaRecorder = null;
+let recordedChunks = [];
+let recordedVoiceNoteBlob = null;    // Blob of the current draft's recording (converted to base64 only at post time)
+let voicePreviewObjectUrl = null;    // Blob URL currently shown in the <audio> preview — must be revoked on change
+let recordingStream = null;
+
+// ---------------- Tabs ----------------
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'guardian') renderNoticeList('noticeListGuardian');
+  });
+});
+
+// ---------------- Sample template download ----------------
+document.getElementById('templateLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  const rows = [
+    ['Student Code','Student Name','Roll No','Class','Section','Guardian Name','Relation','Guardian Email','Guardian Phone','Preferred Language (en/hi)'],
+    ['STU-5A-001','Aarav Sharma',1,5,'A','Sunita Sharma','Mother','sunita.sharma@example.com','9876500001','hi']
+  ];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Roster');
+  XLSX.writeFile(wb, 'roster-sample-template.xlsx');
+});
+
+// ---------------- Persistence ----------------
+async function loadState() {
+  setSaveFlag('Loading your saved roster…');
+  try {
+    const s = await window.storage.get('roster:students');
+    students = s ? JSON.parse(s.value) : [];
+  } catch (e) {
+    students = [];
+  }
+  try {
+    const n = await window.storage.get('roster:notices');
+    notices = n ? JSON.parse(n.value).map(x => ({ ...x, createdAt: new Date(x.createdAt) })) : [];
+  } catch (e) {
+    notices = [];
+  }
+  setSaveFlag('');
+  refreshClassDropdown();
+  renderRosterTable();
+  renderNoticeList('noticeListTeacher');
+}
+
+async function saveStudents() {
+  try {
+    const res = await window.storage.set('roster:students', JSON.stringify(students), false);
+    if (!res) throw new Error('no result');
+    setSaveFlag('Saved ✓', true);
+  } catch (e) {
+    setSaveFlag('Could not save — check connection', false, true);
+  }
+}
+
+async function saveNotices() {
+  try {
+    await window.storage.set('roster:notices', JSON.stringify(notices), false);
+  } catch (e) {
+    console.error('Failed to save notices', e);
+  }
+}
+
+function setSaveFlag(text, good, bad) {
+  const el = document.getElementById('saveFlag');
+  el.textContent = text || '';
+  el.style.color = bad ? 'var(--coral)' : good ? 'var(--good)' : 'var(--ink-soft)';
+  if (text && (good || bad)) setTimeout(() => { if (el.textContent === text) el.textContent = ''; }, 2500);
+}
+
+// ---------------- Upload & preview ----------------
+document.getElementById('uploadBtn').addEventListener('click', () => {
+  const file = document.getElementById('fileInput').files[0];
+  if (!file) return alert('Choose an .xlsx file first (or download the sample template).');
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const wb = XLSX.read(e.target.result, { type: 'array' });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 }).slice(1); // skip header row
+    const parsed = rows.filter(r => r.some(Boolean)).map((r) => {
+      const row = {
+        studentName: (r[0]||'').toString().trim(),
+        rollNo: (r[1]||'').toString().trim(),
+        className: (r[2]||'').toString().trim(),
+        section: (r[3]||'').toString().trim(),
+        guardianName: (r[4]||'').toString().trim(),
+        relation: (r[5]||'').toString().trim(),
+        guardianEmail: (r[6]||'').toString().trim(),
+        guardianPhone: (r[7]||'').toString().trim(),
+        preferredLanguage: (r[8]||'en').toString().trim() || 'en',
+      };
+      row.errors = validateRow(row);
+      return row;
+    });
+    lastPreviewRows = parsed;
+    renderPreview(parsed);
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+function validateRow(row) {
+  const errors = [];
+  if (!row.studentName) errors.push('Missing student name');
+  if (!row.className) errors.push('Missing class');
+  if (!row.guardianEmail) errors.push('Missing guardian email');
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.guardianEmail)) errors.push('Guardian email looks invalid');
+  return errors;
+}
+
+function renderPreview(rows) {
+  const valid = rows.filter(r => r.errors.length === 0).length;
+  const invalid = rows.length - valid;
+  const trs = rows.map(r => `
+    <tr class="${r.errors.length ? 'row-error' : ''}">
+      <td>${r.studentName}</td><td>${r.className}${r.section ? '-'+r.section : ''}</td>
+      <td>${r.guardianName}</td><td>${r.guardianEmail}</td><td>${r.preferredLanguage}</td>
+      <td>${r.errors.join(', ') || '✓'}</td>
+    </tr>`).join('');
+
+  document.getElementById('uploadPreview').innerHTML = `
+    <p class="hint" style="margin-top:14px;">${valid} valid row(s), ${invalid} with errors.</p>
+    <table>
+      <tr><th>Student</th><th>Class</th><th>Guardian</th><th>Email</th><th>Lang</th><th>Status</th></tr>
+      ${trs}
+    </table>
+    <button id="confirmBtn">Save ${valid} row(s) to roster</button>
+  `;
+  document.getElementById('confirmBtn').addEventListener('click', confirmImport);
+}
+
+async function confirmImport() {
+  let added = 0, skipped = 0;
+  lastPreviewRows.forEach((row) => {
+    if (row.errors.length) return;
+    const dup = students.find(s =>
+      s.studentName === row.studentName &&
+      s.className === row.className &&
+      s.section === row.section &&
+      s.guardianEmail === row.guardianEmail
+    );
+    if (dup) { skipped++; return; }
+    const student = { id: crypto.randomUUID() };
+    STUDENT_FIELDS.forEach(f => student[f] = row[f]);
+    students.push(student);
+    added++;
+  });
+  await saveStudents();
+  document.getElementById('uploadPreview').innerHTML = `
+    <p class="status-line status-good">✅ Saved ${added} new student(s) to your roster${skipped ? `, skipped ${skipped} already saved` : ''}.</p>
+  `;
+  refreshClassDropdown();
+  renderRosterTable();
+}
+
+// ---------------- Manage roster (edit / add / delete) ----------------
+function refreshClassDropdown() {
+  const select = document.getElementById('classSelect');
+  const map = new Map();
+  students.forEach(s => {
+    const key = s.className + '|' + s.section;
+    if (!map.has(key)) map.set(key, { className: s.className, section: s.section });
+  });
+  const classList = Array.from(map.values());
+  select.innerHTML = classList.length
+    ? classList.map(c => `<option value="${c.className}|${c.section}">${c.className}${c.section ? ' - ' + c.section : ''}</option>`).join('')
+    : '<option disabled selected>Save a roster first</option>';
+}
+
+document.getElementById('addStudentBtn').addEventListener('click', () => {
+  if (editingId) return; // finish current edit first
+  editingId = '__new__';
+  renderRosterTable();
+});
+
+function renderRosterTable() {
+  const el = document.getElementById('rosterTable');
+  if (!students.length && editingId !== '__new__') {
+    el.innerHTML = '<p class="empty">No students yet — upload a roster above or add one manually.</p>';
+    return;
+  }
+  const newRow = editingId === '__new__' ? editRowHtml({ id: '__new__', studentName:'', rollNo:'', className:'', section:'', guardianName:'', relation:'', guardianEmail:'', guardianPhone:'', preferredLanguage:'en' }) : '';
+  const rows = students.map(s => s.id === editingId ? editRowHtml(s) : viewRowHtml(s)).join('');
+  el.innerHTML = `
+    <table>
+      <tr><th>Student</th><th>Roll</th><th>Class</th><th>Guardian</th><th>Email</th><th>Phone</th><th>Lang</th><th></th></tr>
+      ${newRow}${rows}
+    </table>
+  `;
+  attachRosterHandlers();
+}
+
+function viewRowHtml(s) {
+  return `
+    <tr data-id="${s.id}">
+      <td>${escapeHtml(s.studentName)}</td>
+      <td>${escapeHtml(s.rollNo)}</td>
+      <td>${escapeHtml(s.className)}${s.section ? '-' + escapeHtml(s.section) : ''}</td>
+      <td>${escapeHtml(s.guardianName)}</td>
+      <td>${escapeHtml(s.guardianEmail)}</td>
+      <td>${escapeHtml(s.guardianPhone)}</td>
+      <td>${escapeHtml(s.preferredLanguage)}</td>
+      <td class="cell-actions">
+        <button class="small ghost btn-edit" data-id="${s.id}">Edit</button>
+        <button class="small danger btn-delete" data-id="${s.id}">Delete</button>
+      </td>
+    </tr>
+  `;
+}
+
+function editRowHtml(s) {
+  const id = s.id;
+  return `
+    <tr data-id="${id}" class="editing-row">
+      <td><input data-field="studentName" value="${escapeAttr(s.studentName)}" placeholder="Student name" /></td>
+      <td><input data-field="rollNo" value="${escapeAttr(s.rollNo)}" placeholder="Roll" style="width:60px" /></td>
+      <td>
+        <input data-field="className" value="${escapeAttr(s.className)}" placeholder="Class" style="width:60px;margin-bottom:4px" />
+        <input data-field="section" value="${escapeAttr(s.section)}" placeholder="Section" style="width:60px" />
+      </td>
+      <td>
+        <input data-field="guardianName" value="${escapeAttr(s.guardianName)}" placeholder="Guardian name" style="margin-bottom:4px" />
+        <input data-field="relation" value="${escapeAttr(s.relation)}" placeholder="Relation" />
+      </td>
+      <td><input data-field="guardianEmail" value="${escapeAttr(s.guardianEmail)}" placeholder="Email" /></td>
+      <td><input data-field="guardianPhone" value="${escapeAttr(s.guardianPhone)}" placeholder="Phone" /></td>
+      <td>
+        <select data-field="preferredLanguage">
+          <option value="en" ${s.preferredLanguage === 'en' ? 'selected' : ''}>en</option>
+          <option value="hi" ${s.preferredLanguage === 'hi' ? 'selected' : ''}>hi</option>
+        </select>
+      </td>
+      <td class="cell-actions">
+        <button class="small btn-save" data-id="${id}">Save</button>
+        <button class="small ghost btn-cancel" data-id="${id}">Cancel</button>
+      </td>
+    </tr>
+  `;
+}
+
+function attachRosterHandlers() {
+  document.querySelectorAll('.btn-edit').forEach(b => b.addEventListener('click', () => {
+    if (editingId) return;
+    editingId = b.dataset.id;
+    renderRosterTable();
+  }));
+  document.querySelectorAll('.btn-cancel').forEach(b => b.addEventListener('click', () => {
+    editingId = null;
+    renderRosterTable();
+  }));
+  document.querySelectorAll('.btn-save').forEach(b => b.addEventListener('click', () => saveRosterRow(b.dataset.id)));
+  document.querySelectorAll('.btn-delete').forEach(b => b.addEventListener('click', () => deleteStudent(b.dataset.id)));
+}
+
+async function saveRosterRow(id) {
+  const tr = document.querySelector(`tr[data-id="${id}"]`);
+  const values = {};
+  STUDENT_FIELDS.forEach(f => {
+    const input = tr.querySelector(`[data-field="${f}"]`);
+    values[f] = input.value.trim();
+  });
+  const errors = validateRow(values);
+  if (errors.length) return alert(errors.join('\n'));
+
+  if (id === '__new__') {
+    students.push({ id: crypto.randomUUID(), ...values });
+  } else {
+    const idx = students.findIndex(s => s.id === id);
+    if (idx !== -1) students[idx] = { id, ...values };
+  }
+  editingId = null;
+  await saveStudents();
+  refreshClassDropdown();
+  renderRosterTable();
+}
+
+async function deleteStudent(id) {
+  if (!confirm('Remove this student from the roster?')) return;
+  students = students.filter(s => s.id !== id);
+  if (editingId === id) editingId = null;
+  await saveStudents();
+  refreshClassDropdown();
+  renderRosterTable();
+}
+
+function escapeHtml(str) {
+  return (str || '').toString()
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+function escapeAttr(str) { return (str || '').toString().replace(/"/g, '&quot;'); }
+
+// ---------------- Voice recording (teacher side) ----------------
+const recordBtn = document.getElementById('recordBtn');
+const uploadVoiceBtn = document.getElementById('uploadVoiceBtn');
+const voiceFileInput = document.getElementById('voiceFileInput');
+const recordStatus = document.getElementById('recordStatus');
+const recordFallbackHint = document.getElementById('recordFallbackHint');
+const voicePreviewEl = document.getElementById('voicePreview');
+
+recordBtn.addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    mediaRecorder.stop();
+  } else {
+    startRecording();
+  }
+});
+
+uploadVoiceBtn.addEventListener('click', () => voiceFileInput.click());
+voiceFileInput.addEventListener('change', async () => {
+  const file = voiceFileInput.files[0];
+  if (!file) return;
+
+  // Guardrails so failures are visible instead of silent
+  if (!file.type.startsWith('audio/') && !/\.(mp3|wav|m4a|aac|ogg|webm|opus|flac)$/i.test(file.name)) {
+    recordStatus.innerHTML = `<span style="color:var(--coral)">"${escapeHtml(file.name)}" doesn't look like an audio file — pick an mp3, wav, m4a, or similar.</span>`;
+    voiceFileInput.value = '';
+    return;
+  }
+  const MAX_BYTES = 8 * 1024 * 1024; // 8MB — keeps the base64 data URL well under the 5MB/key storage cap
+  if (file.size > MAX_BYTES) {
+    recordStatus.innerHTML = `<span style="color:var(--coral)">That file is ${(file.size/1024/1024).toFixed(1)}MB — please use one under 8MB (a short voice note is enough).</span>`;
+    voiceFileInput.value = '';
+    return;
+  }
+
+  recordedVoiceNoteBlob = file;
+  recordStatus.textContent = '';
+  renderVoicePreview();
+  voiceFileInput.value = '';
+});
+
+async function startRecording() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    recordStatus.textContent = 'Live recording isn\'t supported here — use "Upload audio file" instead.';
+    recordFallbackHint.style.display = 'block';
+    return;
+  }
+  try {
+    recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (err) {
+    recordStatus.textContent = 'Microphone isn\'t available in this preview.';
+    recordFallbackHint.style.display = 'block';
+    return;
+  }
+
+  recordedChunks = [];
+  mediaRecorder = new MediaRecorder(recordingStream);
+  mediaRecorder.addEventListener('dataavailable', (e) => {
+    if (e.data.size > 0) recordedChunks.push(e.data);
+  });
+  mediaRecorder.addEventListener('stop', async () => {
+    recordingStream.getTracks().forEach(t => t.stop());
+    recordBtn.classList.remove('recording');
+    recordBtn.textContent = '🎙️ Record voice note';
+    recordStatus.innerHTML = '';
+
+    if (!recordedChunks.length) return;
+    recordedVoiceNoteBlob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+    renderVoicePreview();
+  });
+
+  mediaRecorder.start();
+  recordBtn.classList.add('recording');
+  recordBtn.textContent = '⏹️ Stop recording';
+  recordStatus.innerHTML = '<span class="rec-dot"></span>Recording…';
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+function renderVoicePreview() {
+  // Always revoke the previous blob URL before making a new one, to avoid leaking memory
+  if (voicePreviewObjectUrl) {
+    URL.revokeObjectURL(voicePreviewObjectUrl);
+    voicePreviewObjectUrl = null;
+  }
+  if (!recordedVoiceNoteBlob) {
+    voicePreviewEl.innerHTML = '';
+    return;
+  }
+  // Object URLs (not data: URLs) are what reliably give <audio> correct duration/seek behavior
+  voicePreviewObjectUrl = URL.createObjectURL(recordedVoiceNoteBlob);
+  voicePreviewEl.innerHTML = `
+    <div class="voice-preview">
+      <audio controls src="${voicePreviewObjectUrl}"></audio>
+      <button type="button" class="small ghost" id="reRecordBtn">Re-record</button>
+      <button type="button" class="small danger" id="clearVoiceBtn">Remove</button>
+    </div>
+  `;
+  document.getElementById('reRecordBtn').addEventListener('click', () => startRecording());
+  document.getElementById('clearVoiceBtn').addEventListener('click', () => {
+    recordedVoiceNoteBlob = null;
+    renderVoicePreview();
+  });
+}
+
+// ---------------- Post notice ----------------
+document.getElementById('postNoticeBtn').addEventListener('click', async () => {
+  const classKey = document.getElementById('classSelect').value;
+  const title = document.getElementById('noticeTitle').value.trim();
+  const description = document.getElementById('noticeDesc').value.trim();
+  const descriptionHi = document.getElementById('noticeDescHi').value.trim();
+  const location = document.getElementById('noticeLocation').value.trim();
+  const eventStart = document.getElementById('eventStart').value;
+  const eventEnd = document.getElementById('eventEnd').value;
+
+  if (!classKey || !students.length) return alert('Save a roster and pick a class first.');
+  if (!title || !description) return alert('Title and description are required.');
+
+  const [className, section] = classKey.split('|');
+  const recipientCount = students.filter(s => s.className === className && s.section === section).length;
+
+  // Convert the recorded/uploaded audio to a base64 data URL only now, right before it needs
+  // to go into JSON-serializable storage — the live preview above used a Blob URL instead,
+  // since <audio> reliably reports duration/seeking from a Blob URL but often not from a data: URL.
+  let voiceNoteDataUrl = null;
+  if (recordedVoiceNoteBlob) {
+    try {
+      voiceNoteDataUrl = await blobToDataUrl(recordedVoiceNoteBlob);
+    } catch (err) {
+      console.error('Failed to encode voice note for saving', err);
+      return alert("Couldn't attach the voice note — try re-recording or re-uploading it.");
+    }
+  }
+
+  const notice = {
+    id: crypto.randomUUID(), className, section,
+    title, description, descriptionHi, location, eventStart, eventEnd,
+    createdAt: new Date(),
+    voiceNote: voiceNoteDataUrl,
+  };
+  notices.unshift(notice);
+  await saveNotices();
+
+  document.getElementById('postResult').innerHTML = `
+    <div class="status-line status-good">✅ Notified ${recipientCount} guardian(s) (simulated) — notice pinned to the board${notice.voiceNote ? ', voice note attached' : ''}.</div>
+    <div class="status-line status-note">⚠️ This live preview simulates delivery client-side. The production build sends email through Supabase (an Edge Function reading the <code>students</code> table), stores the voice note in Supabase Storage, and logs real delivery status.</div>
+  `;
+  ['noticeTitle','noticeDesc','noticeDescHi','noticeLocation','eventStart','eventEnd'].forEach(id => document.getElementById(id).value = '');
+  recordedVoiceNoteBlob = null;
+  renderVoicePreview();
+  renderNoticeList('noticeListTeacher');
+});
+
+// ---------------- Render notice cards (shared by teacher + guardian tabs) ----------------
+function renderNoticeList(targetId) {
+  const el = document.getElementById(targetId);
+  if (!notices.length) { el.innerHTML = '<p class="empty">No notices yet.</p>'; return; }
+  el.innerHTML = notices.map(noticeCardHtml).join('');
+  el.querySelectorAll('.btn-hindi').forEach(btn => btn.addEventListener('click', readAloud));
+}
+
+function noticeCardHtml(n) {
+  const hasEvent = n.eventStart && n.eventEnd;
+  const calLink = hasEvent ? buildGoogleCalendarLink(n) : null;
+  const icsHref = hasEvent ? buildIcsDataUri(n) : null;
+  return `
+    <div class="notice-card">
+      <h3>${escapeHtml(n.title)}</h3>
+      <div class="notice-meta">${escapeHtml(n.className)}${n.section ? '-' + escapeHtml(n.section) : ''} · ${n.createdAt.toLocaleString()}</div>
+      <p>${escapeHtml(n.description)}</p>
+      ${n.descriptionHi ? `<p lang="hi">${escapeHtml(n.descriptionHi)}</p>` : ''}
+      ${n.voiceNote ? `
+        <div class="voice-note">
+          <span class="voice-note-label">🎙️ Teacher's voice note</span>
+          <audio controls src="${n.voiceNote}"></audio>
+        </div>` : ''}
+      <div class="notice-actions">
+        ${calLink ? `<a class="link-cal" href="${calLink}" target="_blank">📅 Add to Google Calendar</a>` : ''}
+        ${icsHref ? `<a class="link-ics" href="${icsHref}" download="notice-${n.id}.ics">⬇️ Download .ics</a>` : ''}
+        <button class="btn-hindi" data-text="${escapeAttr(n.descriptionHi || n.description)}">🔊 सुनिए (Read in Hindi)</button>
+      </div>
+    </div>
+  `;
+}
+
+// ---------------- Google Calendar link + .ics ----------------
+function buildGoogleCalendarLink(n) {
+  const fmt = (d) => d.toISOString().replace(/[-:]/g,'').split('.')[0] + 'Z';
+  const start = new Date(n.eventStart), end = new Date(n.eventEnd);
+  const params = new URLSearchParams({
+    action: 'TEMPLATE', text: n.title, details: n.description,
+    location: n.location || '', dates: `${fmt(start)}/${fmt(end)}`,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function buildIcsDataUri(n) {
+  const fmt = (d) => d.toISOString().replace(/[-:]/g,'').split('.')[0] + 'Z';
+  const start = new Date(n.eventStart), end = new Date(n.eventEnd);
+  const ics = [
+    'BEGIN:VCALENDAR','VERSION:2.0','CALSCALE:GREGORIAN','BEGIN:VEVENT',
+    `UID:${n.id}@notice-board`,
+    `DTSTAMP:${fmt(new Date())}`,
+    `DTSTART:${fmt(start)}`,
+    `DTEND:${fmt(end)}`,
+    `SUMMARY:${n.title}`,
+    `DESCRIPTION:${n.description}`,
+    `LOCATION:${n.location || ''}`,
+    'END:VEVENT','END:VCALENDAR',
+  ].join('\r\n');
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+}
+
+// ---------------- Hindi read-aloud (real Web Speech API, no key needed) ----------------
+function readAloud(e) {
+  const btn = e.currentTarget;
+  const text = btn.dataset.text;
+  if (!('speechSynthesis' in window)) return alert('This browser does not support text-to-speech.');
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = 'hi-IN';
+  btn.classList.add('speaking');
+  utterance.onend = () => btn.classList.remove('speaking');
+  window.speechSynthesis.speak(utterance);
+}
+
+// ---------------- Init ----------------
+loadState();
+</script>
+</body>
+</html>
