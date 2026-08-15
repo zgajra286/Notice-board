@@ -21,14 +21,16 @@ export default function Login() {
     try {
       const res = await signIn({ email, password });
       const userRole = res.profile?.role;
+      const mustChangePassword = res.profile?.must_change_password;
 
-      const from = location.state?.from?.pathname;
-      if (from && from !== '/login') {
-        navigate(from, { replace: true });
+      if (mustChangePassword) {
+        navigate('/change-password', { replace: true });
       } else if (userRole === 'teacher') {
         navigate('/teacher', { replace: true });
-      } else {
+      } else if (userRole === 'guardian') {
         navigate('/guardian', { replace: true });
+      } else {
+        throw new Error('Invalid or unassigned user role in profile.');
       }
     } catch (err) {
       setErrorMessage(err.message || 'Invalid credentials or failed to log in.');
