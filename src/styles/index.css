@@ -48,10 +48,11 @@ h1, h2, h3, h4 {
 .board-header {
   background: linear-gradient(180deg, var(--board), var(--board-dark));
   color: #F3EFE1;
-  padding: 32px 24px 24px;
+  padding: 28px 40px 22px;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+  z-index: 10;
 }
 
 .board-header::after {
@@ -64,7 +65,8 @@ h1, h2, h3, h4 {
 }
 
 .header-container {
-  max-width: 900px;
+  max-width: 1600px;
+  width: 100%;
   margin: 0 auto;
   position: relative;
   z-index: 1;
@@ -160,10 +162,132 @@ h1, h2, h3, h4 {
 
 /* Main Content Layout */
 main {
-  max-width: 900px;
+  width: 100%;
   margin: 0 auto;
-  padding: 28px 20px 60px;
+  padding: 28px 40px 60px;
 }
+
+.page-container {
+  max-width: 1600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* Two-column dashboard grid for wide screens */
+.dashboard-cols {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 24px;
+  align-items: start;
+}
+
+/* Wide notice grid — 2 columns on desktop */
+.notice-grid-wide {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+
+/* Teacher Announcements: Form | Feed side-by-side */
+.announcements-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 1fr) 2fr;
+  gap: 28px;
+  align-items: start;
+}
+
+.announcements-form-col {
+  position: sticky;
+  top: 20px;
+}
+
+.announcements-feed-col {
+  min-width: 0;
+}
+
+/* Guardian Welcome Banner */
+.guardian-welcome-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  background: var(--paper-card);
+  border: 1px solid var(--paper-line);
+  border-left: 5px solid var(--board);
+  border-radius: var(--radius-md);
+  padding: 24px 28px;
+  margin-bottom: 28px;
+  box-shadow: var(--shadow-sm);
+  flex-wrap: wrap;
+}
+
+.guardian-welcome-left {
+  flex: 1 1 280px;
+}
+
+.guardian-stats {
+  display: flex;
+  gap: 32px;
+  flex-shrink: 0;
+}
+
+.guardian-stat-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #FAF8F2;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--radius-sm);
+  min-width: 100px;
+}
+
+@media (max-width: 1200px) {
+  .announcements-layout {
+    grid-template-columns: 1fr 1.5fr;
+  }
+}
+
+@media (max-width: 1100px) {
+  .dashboard-cols {
+    grid-template-columns: 1fr;
+  }
+  .notice-grid-wide {
+    grid-template-columns: 1fr;
+  }
+  .announcements-layout {
+    grid-template-columns: 1fr;
+  }
+  .announcements-form-col {
+    position: static;
+  }
+}
+
+@media (max-width: 768px) {
+  main {
+    padding: 20px 16px 48px;
+  }
+  .board-header {
+    padding: 20px 16px 18px;
+  }
+  .guardian-stats {
+    gap: 12px;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .guardian-stat-item {
+    flex: 1 1 80px;
+    min-width: 80px;
+    padding: 10px 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .guardian-stats {
+    flex-wrap: wrap;
+  }
+}
+
 
 /* Pin Card */
 .pin-card {
@@ -479,4 +603,9 @@ audio {
 
 .roster-table tr:nth-child(even) {
   background: #FAF8F2;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
 }

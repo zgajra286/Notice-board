@@ -26,11 +26,11 @@ export async function fetchNotices() {
         createdAt: n.created_at
       }));
     } catch (err) {
-      console.warn('Supabase fetch failed, falling back to localStorage:', err);
+      console.warn('Supabase fetch notice error:', err);
     }
   }
 
-  // Fallback to local storage
+  // Fallback to local storage if Supabase is not configured
   const stored = localStorage.getItem(LOCAL_STORAGE_NOTICES_KEY);
   return stored ? JSON.parse(stored) : [];
 }
@@ -57,7 +57,7 @@ export async function createNotice(noticePayload, voiceNoteBlob) {
 
         voiceNoteUrl = publicUrlData.publicUrl;
       } catch (storageErr) {
-        console.warn('Supabase voice note upload failed, using DataURL:', storageErr);
+        console.warn('Supabase voice note upload failed:', storageErr);
         voiceNoteUrl = await blobToDataUrl(voiceNoteBlob);
       }
     } else {
@@ -80,38 +80,35 @@ export async function createNotice(noticePayload, voiceNoteBlob) {
   };
 
   if (isSupabaseConfigured) {
-    try {
-      const { error } = await supabase.from('notices').insert([{
-        id: newNotice.id,
-        title: newNotice.title,
-        description: newNotice.description,
-        description_hi: newNotice.descriptionHi,
-        class_name: newNotice.className,
-        section: newNotice.section,
-        location: newNotice.location,
-        event_start: newNotice.eventStart || null,
-        event_end: newNotice.eventEnd || null,
-        voice_note_url: newNotice.voiceNote
-      }]);
+    const { error } = await supabase.from('notices').insert([{
+      id: newNotice.id,
+      title: newNotice.title,
+      description: newNotice.description,
+      description_hi: newNotice.descriptionHi,
+      class_name: newNotice.className,
+      section: newNotice.section,
+      location: newNotice.location,
+      event_start: newNotice.eventStart || null,
+      event_end: newNotice.eventEnd || null,
+      voice_note_url: newNotice.voiceNote
+    }]);
 
-      if (error) throw error;
-    } catch (dbErr) {
-      console.warn('Supabase insert failed, storing locally:', dbErr);
-      saveToLocalStorage(newNotice);
+    if (error) {
+      console.error('Supabase notice insert blocked:', error.message);
+      throw new Error(`Database Authorization Error: ${error.message}`);
     }
-  } else {
-    saveToLocalStorage(newNotice);
   }
 
+  saveToLocalStorage(newNotice);
   return newNotice;
 }
 
 export async function deleteNotice(id) {
   if (isSupabaseConfigured) {
-    try {
-      await supabase.from('notices').delete().eq('id', id);
-    } catch (err) {
-      console.warn('Failed to delete from Supabase:', err);
+    const { error } = await supabase.from('notices').delete().eq('id', id);
+    if (error) {
+      console.error('Failed to delete notice from Supabase:', error.message);
+      throw new Error(`Database Authorization Error: ${error.message}`);
     }
   }
 

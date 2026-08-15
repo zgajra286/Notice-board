@@ -1,126 +1,94 @@
-import React, { useState, useEffect } from 'react';
-import Header from './components/Header';
-import NavigationTabs from './components/NavigationTabs';
-import NoticeForm from './components/NoticeForm';
-import NoticeCard from './components/NoticeCard';
-import RosterUploader from './components/RosterUploader';
-import { fetchNotices, createNotice, deleteNotice } from './services/noticeService';
-import { fetchStudents } from './services/rosterService';
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import ProtectedRoute from './routes/ProtectedRoute';
+import RoleRoute from './routes/RoleRoute';
+import Login from './pages/auth/Login';
+import ForgotPassword from './pages/auth/ForgotPassword';
+import ChangePassword from './pages/auth/ChangePassword';
+import TeacherDashboard from './pages/teacher/TeacherDashboard';
+import GuardianDashboard from './pages/guardian/GuardianDashboard';
+
+function RootRedirect() {
+  const { isAuthenticated, profile, role, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minHeight: '100vh',
+        color: 'var(--ink-soft)'
+      }}>
+        Loading SAAVI...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (profile?.must_change_password) {
+    return <Navigate to="/change-password" replace />;
+  }
+
+  if (role === 'teacher') {
+    return <Navigate to="/teacher" replace />;
+  }
+
+  return <Navigate to="/guardian" replace />;
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('teacher');
-  const [notices, setNotices] = useState([]);
-  const [students, setStudents] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function loadData() {
-      try {
-        const [noticesData, studentsData] = await Promise.all([
-          fetchNotices(),
-          fetchStudents()
-        ]);
-        setNotices(noticesData);
-        setStudents(studentsData);
-      } catch (err) {
-        console.error('Failed to load application data:', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadData();
-  }, []);
-
-  // Compute unique classes from student roster
-  const availableClassesMap = new Map();
-  students.forEach((s) => {
-    const key = `${s.className}|${s.section}`;
-    if (!availableClassesMap.has(key)) {
-      availableClassesMap.set(key, { className: s.className, section: s.section, count: 0 });
-    }
-    availableClassesMap.get(key).count += 1;
-  });
-
-  const availableClasses = Array.from(availableClassesMap.values());
-
-  const handlePostNotice = async (noticePayload, voiceBlob) => {
-    const created = await createNotice(noticePayload, voiceBlob);
-    setNotices((prev) => [created, ...prev]);
-  };
-
-  const handleDeleteNotice = async (id) => {
-    const updated = await deleteNotice(id);
-    setNotices(updated);
-  };
-
   return (
-    <div className="app-container">
-      <Header />
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          {/* Public Authentication Routes */}
+          <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
 
-      <main>
-        <NavigationTabs activeTab={activeTab} setActiveTab={setActiveTab} />
+          {/* Protected Change Password Route */}
+          <Route
+            path="/change-password"
+            element={
+              <ProtectedRoute>
+                <ChangePassword />
+              </ProtectedRoute>
+            }
+          />
 
-        <div style={{ marginTop: '24px' }}>
-          {loading ? (
-            <p style={{ textAlign: 'center', color: 'var(--ink-soft)' }}>Loading notice board...</p>
-          ) : (
-            <>
-              {activeTab === 'teacher' && (
-                <div>
-                  <NoticeForm 
-                    availableClasses={availableClasses} 
-                    onSubmitNotice={handlePostNotice} 
-                  />
+          {/* Protected Teacher Routes */}
+          <Route
+            path="/teacher/*"
+            element={
+              <ProtectedRoute>
+                <RoleRoute allowedRoles={['teacher']}>
+                  <TeacherDashboard />
+                </RoleRoute>
+              </ProtectedRoute>
+            }
+          />
 
-                  <h2 style={{ fontSize: '1.2rem', margin: '28px 0 16px' }}>📌 Recently Published Notices</h2>
-                  {notices.length === 0 ? (
-                    <p style={{ color: 'var(--ink-soft)' }}>No notices posted yet.</p>
-                  ) : (
-                    <div className="notice-grid">
-                      {notices.map((notice) => (
-                        <NoticeCard 
-                          key={notice.id} 
-                          notice={notice} 
-                          onDelete={handleDeleteNotice} 
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+          {/* Protected Guardian Routes */}
+          <Route
+            path="/guardian/*"
+            element={
+              <ProtectedRoute>
+                <RoleRoute allowedRoles={['guardian']}>
+                  <GuardianDashboard />
+                </RoleRoute>
+              </ProtectedRoute>
+            }
+          />
 
-              {activeTab === 'guardian' && (
-                <div>
-                  <div className="pin-card" style={{ marginBottom: '20px' }}>
-                    <h2>🔔 Guardian Announcement Stream</h2>
-                    <p style={{ color: 'var(--ink-soft)', fontSize: '0.88rem' }}>
-                      Showing all official school announcements with multi-language support, audio read-alouds, and calendar integration.
-                    </p>
-                  </div>
-
-                  {notices.length === 0 ? (
-                    <p style={{ color: 'var(--ink-soft)' }}>No notices posted yet.</p>
-                  ) : (
-                    <div className="notice-grid">
-                      {notices.map((notice) => (
-                        <NoticeCard key={notice.id} notice={notice} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeTab === 'roster' && (
-                <RosterUploader 
-                  students={students} 
-                  setStudents={setStudents} 
-                />
-              )}
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+          {/* Default Root Redirect */}
+          <Route path="/" element={<RootRedirect />} />
+          <Route path="*" element={<RootRedirect />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }

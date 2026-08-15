@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import * as XLSX from 'xlsx';
-import { Upload, UserPlus, Download, Edit2, Trash2, Check, AlertCircle, X } from 'lucide-react';
+import { Upload, UserPlus, Download, Edit2, Trash2, Check, AlertCircle, X, FileSpreadsheet } from 'lucide-react';
 import { bulkUploadStudents, saveSingleStudent, updateStudent, deleteStudent, downloadSampleTemplate } from '../services/rosterService';
 
 export default function RosterUploader({ students, setStudents }) {
@@ -8,6 +8,10 @@ export default function RosterUploader({ students, setStudents }) {
   const [statusMsg, setStatusMsg] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingStudentCode, setEditingStudentCode] = useState(null);
+
+  // Drag-and-drop state
+  const [isDragOver, setIsDragOver] = useState(false);
+  const fileInputRef = useRef(null);
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -60,9 +64,18 @@ export default function RosterUploader({ students, setStudents }) {
     window.scrollTo({ top: 200, behavior: 'smooth' });
   };
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
+  const processFile = useCallback((file) => {
     if (!file) return;
+    const validTypes = [
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-excel',
+      'text/csv'
+    ];
+    const validExt = /\.(xlsx|xls|csv)$/i.test(file.name);
+    if (!validTypes.includes(file.type) && !validExt) {
+      setStatusMsg({ type: 'error', text: 'Invalid file type. Please upload an .xlsx, .xls, or .csv file.' });
+      return;
+    }
 
     setLoading(true);
     setStatusMsg(null);
@@ -74,37 +87,98 @@ export default function RosterUploader({ students, setStudents }) {
         const wb = XLSX.read(bstr, { type: 'binary' });
         const wsname = wb.SheetNames[0];
         const ws = wb.Sheets[wsname];
+        
+        // Extract raw header row for strict header validation
+        const headerRow = XLSX.utils.sheet_to_json(ws, { header: 1 })[0] || [];
+        const normalizedHeaders = headerRow.map(h => String(h || '').trim());
+
+        const requiredHeaders = [
+          'Student Code',
+          'Student Name',
+          'Roll No',
+          'Class',
+          'Section',
+          'Guardian Name',
+          'Relation',
+          'Guardian Email',
+          'Guardian Phone',
+          'Preferred Language (en/hi)'
+        ];
+
+        const missingHeaders = requiredHeaders.filter(reqH => !normalizedHeaders.includes(reqH));
+        if (missingHeaders.length > 0) {
+          throw new Error(`Invalid Excel structure! Missing expected column header(s): ${missingHeaders.join(', ')}.`);
+        }
+
         const rawData = XLSX.utils.sheet_to_json(ws);
 
         const parsedStudents = rawData.map((row, idx) => ({
-          studentCode: String(row['Student Code'] || row['Code'] || `STU-${row['Class'] || '5'}${row['Section'] || 'A'}-${String(idx + 1).padStart(3, '0')}`).trim(),
-          name: String(row['Student Name'] || row['Name'] || '').trim(),
-          rollNo: String(row['Roll No'] || row['Roll'] || idx + 1).trim(),
-          className: String(row['Class'] || '5').trim(),
-          section: String(row['Section'] || 'A').trim(),
+          studentCode: String(row['Student Code'] || '').trim(),
+          name: String(row['Student Name'] || '').trim(),
+          rollNo: String(row['Roll No'] || '').trim(),
+          className: String(row['Class'] || '').trim(),
+          section: String(row['Section'] || '').trim(),
           guardianName: String(row['Guardian Name'] || '').trim(),
           relation: String(row['Relation'] || 'Parent').trim(),
-          guardianEmail: String(row['Guardian Email'] || row['Email'] || '').trim(),
-          guardianPhone: String(row['Guardian Phone'] || row['Phone'] || '').trim(),
-          preferredLanguage: String(row['Preferred Language (en/hi)'] || row['Language'] || 'hi').trim().toLowerCase()
+          guardianEmail: String(row['Guardian Email'] || '').trim(),
+          guardianPhone: String(row['Guardian Phone'] || '').trim(),
+          preferredLanguage: String(row['Preferred Language (en/hi)'] || 'hi').trim().toLowerCase()
         }));
 
         const result = await bulkUploadStudents(parsedStudents);
         setStudents(result.updatedList);
 
+        const summary = result.summary;
+        let summaryText = `✅ Roster Import Completed Successfully!\n` +
+          `• Students created: ${summary?.studentsCreated ?? result.addedCount}\n` +
+          `• Students updated: ${summary?.studentsUpdated ?? 0}\n` +
+          `• Guardians created: ${summary?.guardiansCreated ?? 0}\n` +
+          `• Existing Guardians: ${summary?.guardiansExisting ?? 0}\n` +
+          `• Relationships created: ${summary?.relationshipsCreated ?? 0}\n` +
+          `• Welcome emails sent: ${summary?.emailsSent ?? 0}`;
+
+        if (summary?.emailsFailed > 0) {
+          summaryText += ` (${summary.emailsFailed} email delivery failed)`;
+        }
+
         setStatusMsg({
-          type: 'success',
-          text: `Added ${result.addedCount} student(s) successfully.` + (result.blockedCount > 0 ? ` ${result.blockedCount} duplicate row(s) were blocked.` : '')
+          type: result.errors && result.errors.length > 0 ? 'warning' : 'success',
+          text: summaryText,
+          errors: result.errors || []
         });
       } catch (err) {
         setStatusMsg({ type: 'error', text: err.message || 'Failed to parse Excel file.' });
       } finally {
         setLoading(false);
-        e.target.value = '';
+        if (fileInputRef.current) fileInputRef.current.value = '';
       }
     };
 
     reader.readAsBinaryString(file);
+  }, [setStudents]);
+
+  const handleFileUpload = (e) => {
+    processFile(e.target.files[0]);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files[0];
+    processFile(file);
   };
 
   const handleExportToExcel = () => {
@@ -204,17 +278,68 @@ export default function RosterUploader({ students, setStudents }) {
         then re-upload it. Uploading again later only adds new students — it won't wipe out ones you've already saved.
       </p>
 
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
-        <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
-          <Upload size={14} /> {loading ? 'Processing File...' : 'Upload Excel / CSV'}
-          <input 
-            type="file" 
-            accept=".xlsx, .xls, .csv" 
-            onChange={handleFileUpload} 
-            style={{ display: 'none' }} 
-          />
-        </label>
+      {/* ── Drag & Drop Upload Zone ── */}
+      <div
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onClick={() => !loading && fileInputRef.current?.click()}
+        style={{
+          border: `2px dashed ${isDragOver ? 'var(--board)' : 'var(--paper-line)'}`,
+          borderRadius: 'var(--radius-sm)',
+          background: isDragOver ? 'rgba(31,59,46,0.06)' : '#FAF8F2',
+          padding: '32px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '10px',
+          cursor: loading ? 'not-allowed' : 'pointer',
+          transition: 'border-color 0.2s ease, background 0.2s ease',
+          textAlign: 'center',
+          userSelect: 'none',
+        }}
+      >
+        <div style={{
+          width: '52px',
+          height: '52px',
+          borderRadius: '50%',
+          background: isDragOver ? 'var(--board)' : 'var(--paper-line)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          transition: 'background 0.2s ease',
+        }}>
+          {loading
+            ? <span style={{ fontSize: '1.4rem', animation: 'spin 1s linear infinite' }}>⏳</span>
+            : <FileSpreadsheet size={24} color={isDragOver ? '#FBF7EC' : 'var(--board)'} />
+          }
+        </div>
 
+        <div>
+          <p style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--ink)', margin: 0 }}>
+            {loading ? 'Processing file…' : isDragOver ? 'Release to upload' : 'Drag & drop your Excel / CSV here'}
+          </p>
+          {!loading && (
+            <p style={{ fontSize: '0.8rem', color: 'var(--ink-soft)', margin: '4px 0 0' }}>
+              or <span style={{ color: 'var(--board)', fontWeight: 600, textDecoration: 'underline' }}>click to browse</span> &nbsp;·&nbsp; .xlsx, .xls, .csv accepted
+            </p>
+          )}
+        </div>
+
+        {/* Hidden file input triggered by click on zone or button */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".xlsx, .xls, .csv"
+          onChange={handleFileUpload}
+          style={{ display: 'none' }}
+        />
+      </div>
+
+      {/* ── Action Buttons ── */}
+      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
         <button
           type="button"
           className="btn btn-secondary"

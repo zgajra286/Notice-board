@@ -3,7 +3,7 @@ import { Calendar, Volume2, Download, ExternalLink, Trash2 } from 'lucide-react'
 import { buildGoogleCalendarLink, buildIcsDataUri } from '../utils/calendar';
 import { speakText } from '../utils/speech';
 
-export default function NoticeCard({ notice, onDelete }) {
+export default function NoticeCard({ notice, onDelete, matchingChildren }) {
   const [speaking, setSpeaking] = useState(false);
 
   const calLink = buildGoogleCalendarLink(notice);
@@ -31,11 +31,48 @@ export default function NoticeCard({ notice, onDelete }) {
         )}
       </div>
 
-      <div className="notice-meta">
-        <span>Class {notice.className}{notice.section ? `-${notice.section}` : ''}</span>
+      <div className="notice-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+        <span style={{
+          background: 'var(--paper-line, #E4DCC8)',
+          padding: '2px 8px',
+          borderRadius: '4px',
+          fontWeight: 600
+        }}>
+          Class {notice.className}{notice.section ? `-${notice.section}` : ''}
+        </span>
         <span>•</span>
         <span>{new Date(notice.createdAt).toLocaleString()}</span>
       </div>
+
+      {matchingChildren && matchingChildren.length > 0 && (
+        <div style={{
+          display: 'inline-flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '6px',
+          background: 'rgba(31, 59, 46, 0.07)',
+          border: '1px solid rgba(31, 59, 46, 0.15)',
+          padding: '6px 12px',
+          borderRadius: '8px',
+          margin: '10px 0 6px 0',
+          fontSize: '0.82rem',
+          color: 'var(--forest, #1F3B2E)',
+          fontWeight: 600
+        }}>
+          <span>👤 Concerns:</span>
+          {matchingChildren.map((child, idx) => (
+            <span key={child.studentCode || idx} style={{
+              background: '#FFFFFF',
+              border: '1px solid #D1D5D3',
+              padding: '2px 8px',
+              borderRadius: '12px',
+              fontSize: '0.78rem'
+            }}>
+              {child.name} ({child.className}-{child.section})
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="notice-desc">{notice.description}</div>
 

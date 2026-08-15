@@ -41,7 +41,7 @@ export async function fetchStudents() {
         .order('class_name', { ascending: true });
 
       if (error) throw error;
-      if (data && data.length > 0) {
+      if (data) {
         return data.map(s => ({
           studentCode: s.student_code || s.student_id || '',
           name: s.student_name || '',
@@ -80,6 +80,74 @@ export async function fetchStudents() {
 
   localStorage.setItem(LOCAL_STORAGE_ROSTER_KEY, JSON.stringify(DEFAULT_DEMO_STUDENTS));
   return DEFAULT_DEMO_STUDENTS;
+}
+
+export async function fetchGuardianChildren(guardianId, guardianEmail) {
+  if (isSupabaseConfigured && guardianId) {
+    try {
+      // Query guardian_students junction table
+      const { data: links, error: linkErr } = await supabase
+        .from('guardian_students')
+        .select('student_code')
+        .eq('guardian_id', guardianId);
+
+      if (!linkErr && links && links.length > 0) {
+        const codes = links.map(l => l.student_code);
+        const { data: students, error: stErr } = await supabase
+          .from('rosters')
+          .select('*')
+          .in('student_code', codes);
+
+        if (!stErr && students) {
+          return students.map(s => ({
+            studentCode: s.student_code,
+            name: s.student_name,
+            rollNo: s.roll_no,
+            className: s.class_name,
+            section: s.section,
+            guardianName: s.guardian_name,
+            relation: s.relation,
+            guardianEmail: s.guardian_email,
+            guardianPhone: s.guardian_phone,
+            preferredLanguage: s.preferred_language
+          }));
+        }
+      }
+
+      // Fallback query rosters by guardian_email if links not established yet
+      if (guardianEmail) {
+        const { data: fallbackStudents } = await supabase
+          .from('rosters')
+          .select('*')
+          .ilike('guardian_email', guardianEmail.trim());
+
+        if (fallbackStudents && fallbackStudents.length > 0) {
+          return fallbackStudents.map(s => ({
+            studentCode: s.student_code,
+            name: s.student_name,
+            rollNo: s.roll_no,
+            className: s.class_name,
+            section: s.section,
+            guardianName: s.guardian_name,
+            relation: s.relation,
+            guardianEmail: s.guardian_email,
+            guardianPhone: s.guardian_phone,
+            preferredLanguage: s.preferred_language
+          }));
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to fetch guardian children from Supabase:', err);
+    }
+  }
+
+  // Local storage fallback for demo mode
+  const allStudents = await fetchStudents();
+  if (guardianEmail) {
+    const normEmail = guardianEmail.trim().toLowerCase();
+    return allStudents.filter(s => (s.guardianEmail || '').trim().toLowerCase() === normEmail);
+  }
+  return allStudents;
 }
 
 export async function saveSingleStudent(newStudent) {
@@ -166,6 +234,81 @@ export async function updateStudent(originalCode, updatedStudent) {
 }
 
 export async function bulkUploadStudents(uploadedList) {
+  if (isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase.functions.invoke('import-roster', {
+        body: { students: uploadedList }
+      });
+
+      if (error) throw error;
+
+      if (data && data.success === false && (!data.summary || data.summary.studentsProcessed === 0)) {
+        const errDetail = (data.errors || []).map(e => e.message).join(' | ');
+        throw new Error(data.error || errDetail || 'Roster import validation failed.');
+      }
+
+      const updatedList = await fetchStudents();
+      return {
+        updatedList,
+        summary: data.summary,
+        errors: data.errors || [],
+        addedCount: data.summary?.studentsCreated || 0,
+        blockedCount: data.errors?.length || 0
+      };
+    } catch (edgeFnErr) {
+      console.warn('Edge function invocation failed or not deployed:', edgeFnErr.message);
+
+      // Fallback: If Edge Function is not deployed yet on Supabase Cloud, save roster to DB directly
+      if (
+        edgeFnErr.message?.includes('Failed to send a request') ||
+        edgeFnErr.message?.includes('FunctionsFetchError') ||
+        edgeFnErr.status === 404 ||
+        edgeFnErr.name === 'FunctionsFetchError'
+      ) {
+        const formatted = uploadedList.map(s => ({
+          student_code: s.studentCode,
+          student_name: s.name,
+          roll_no: String(s.rollNo || ''),
+          class_name: String(s.className),
+          section: String(s.section),
+          guardian_name: s.guardianName,
+          relation: s.relation,
+          guardian_email: s.guardianEmail,
+          guardian_phone: String(s.guardianPhone || ''),
+          preferred_language: s.preferredLanguage || 'hi'
+        }));
+
+        const { error: dbErr } = await supabase.from('rosters').upsert(formatted, { onConflict: 'student_code' });
+        if (dbErr) {
+          throw new Error(`Database import error: ${dbErr.message}`);
+        }
+
+        const updatedList = await fetchStudents();
+        return {
+          updatedList,
+          addedCount: uploadedList.length,
+          blockedCount: 0,
+          summary: {
+            studentsProcessed: uploadedList.length,
+            studentsCreated: uploadedList.length,
+            studentsUpdated: 0,
+            guardiansCreated: 0,
+            guardiansExisting: 0,
+            relationshipsCreated: 0,
+            emailsSent: 0,
+            emailsFailed: 0
+          },
+          errors: [{
+            row: 0,
+            message: '⚠️ Notice: Edge Function "import-roster" is not deployed on your Supabase project yet. Student records were uploaded directly to the database, but automated Guardian Auth accounts & emails require deploying the function (run: "supabase functions deploy import-roster").'
+          }]
+        };
+      }
+      throw edgeFnErr;
+    }
+  }
+
+  // Fallback demo mode when Supabase is unconfigured
   const currentStudents = await fetchStudents();
   const added = [];
   const blockedDuplicates = [];
@@ -202,31 +345,24 @@ export async function bulkUploadStudents(uploadedList) {
     throw new Error('All rows in the uploaded file were identified as duplicates and blocked.');
   }
 
-  if (isSupabaseConfigured) {
-    const formatted = added.map(s => ({
-      student_code: s.studentCode,
-      student_name: s.name,
-      roll_no: String(s.rollNo || ''),
-      class_name: String(s.className),
-      section: String(s.section),
-      guardian_name: s.guardianName,
-      relation: s.relation,
-      guardian_email: s.guardianEmail,
-      guardian_phone: String(s.guardianPhone || ''),
-      preferred_language: s.preferredLanguage || 'hi'
-    }));
-
-    const { error } = await supabase.from('rosters').upsert(formatted, { onConflict: 'student_code' });
-    if (error) console.warn('Supabase bulk insert warning:', error.message);
-  }
-
   const newList = [...currentStudents, ...added];
   localStorage.setItem(LOCAL_STORAGE_ROSTER_KEY, JSON.stringify(newList));
   
   return {
     updatedList: newList,
     addedCount: added.length,
-    blockedCount: blockedDuplicates.length
+    blockedCount: blockedDuplicates.length,
+    summary: {
+      studentsProcessed: uploadedList.length,
+      studentsCreated: added.length,
+      studentsUpdated: 0,
+      guardiansCreated: added.length,
+      guardiansExisting: 0,
+      relationshipsCreated: added.length,
+      emailsSent: added.length,
+      emailsFailed: 0
+    },
+    errors: []
   };
 }
 
